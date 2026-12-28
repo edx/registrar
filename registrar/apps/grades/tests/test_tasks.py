@@ -6,15 +6,15 @@ import requests
 from django.test import TestCase
 from rest_framework.exceptions import ValidationError
 
-from registrar.apps.core.tests.mixins import BaseTaskTestMixin
+from registrar.apps.core.tests.mixins import EnrollmentReadTaskTestMixin
 from registrar.apps.core.tests.utils import patch_discovery_program_details
 
 from ..tasks import get_course_run_grades
 
 
 @ddt.ddt
-@patch_discovery_program_details({})
-class GetCourseRunGradesTest(BaseTaskTestMixin, TestCase):
+@patch_discovery_program_details({'type': 'Masters'})
+class GetCourseRunGradesTest(EnrollmentReadTaskTestMixin, TestCase):
     """ Error behavior tests for get_course_run_grades"""
     mock_base = 'registrar.apps.grades.lms_interop.'
     mock_function = 'get_course_run_grades'
@@ -66,6 +66,10 @@ class GetCourseRunGradesTest(BaseTaskTestMixin, TestCase):
             self.spawn_task().wait()
         expected_msg = f"HTTP error {status_code} when getting grades at registrar.edx.org"
         self.assert_failed(expected_msg)
+
+    def test_permission_denied(self):
+        with mock.patch(self.full_mock_path()) as mock_load_data:
+            self.assert_permission_denied_without_read_access(mock_load_data)
 
     def test_invalid_data(self):
         with mock.patch(self.full_mock_path()) as mock_load_data:

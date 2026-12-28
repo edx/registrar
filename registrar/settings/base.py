@@ -83,6 +83,14 @@ CORS_ALLOW_HEADERS = corsheaders_default_headers + (
 )
 CORS_ORIGIN_WHITELIST = []
 
+# Require login on API views by default. Views that should be public
+# must opt out by setting `permission_classes` explicitly.
+REST_FRAMEWORK = {
+    'DEFAULT_PERMISSION_CLASSES': (
+        'rest_framework.permissions.IsAuthenticated',
+    ),
+}
+
 DEFAULT_HASHING_ALGORITHM = "sha1"
 DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
 
