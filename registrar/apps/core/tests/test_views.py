@@ -8,6 +8,8 @@ from django.db import DatabaseError
 from django.test import TestCase
 from django.test.utils import override_settings
 from django.urls import reverse
+from rest_framework.test import APIRequestFactory
+from rest_framework.views import APIView
 
 from ..constants import Status
 
@@ -75,3 +77,11 @@ class AutoAuthTests(TestCase):
 
         # Verify that the user has superuser permissions
         self.assertTrue(user.is_superuser)
+
+
+class DefaultPermissionTests(TestCase):
+    """ Tests that API views require login unless they opt out. """
+
+    def test_login_required_by_default(self):
+        response = APIView.as_view()(APIRequestFactory().options('/'))
+        self.assertEqual(response.status_code, 403)

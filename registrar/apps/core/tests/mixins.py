@@ -4,9 +4,11 @@ Mixins that provide common tests and utilities
 import os
 
 import requests
+from guardian.shortcuts import assign_perm
 from user_tasks.models import UserTaskStatus
 
 from ..jobs import get_job_status
+from ..permissions import ORGANIZATION_READ_ENROLLMENTS
 from .factories import OrganizationFactory, ProgramFactory, UserFactory
 
 
@@ -60,6 +62,25 @@ class BaseTaskTestMixin:
         task = self.spawn_task(program_key="program-nonexistant")  # pylint: disable=assignment-from-no-return
         task.wait()
         self.assert_failed("Bad program key")
+
+
+class EnrollmentReadTaskTestMixin(BaseTaskTestMixin):
+    """ Mixin for testing tasks whose user must be able to read enrollments """
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        assign_perm(ORGANIZATION_READ_ENROLLMENTS, cls.user, cls.program.managing_organization)
+
+    def assert_permission_denied_without_read_access(self, mock_lms_function):
+        """
+        Assert that the task fails, without calling `mock_lms_function`,
+        when run for a user who cannot read the program's enrollments.
+        """
+        self.user = UserFactory()
+        self.spawn_task().wait()
+        self.assert_failed("User does not have permission to read enrollments")
+        mock_lms_function.assert_not_called()
 
 
 class S3MockEnvVarsMixin:

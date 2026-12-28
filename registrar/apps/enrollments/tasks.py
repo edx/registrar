@@ -13,7 +13,10 @@ from user_tasks.tasks import UserTask
 from registrar.apps.core.csv_utils import serialize_to_csv
 from registrar.apps.core.filestore import get_enrollment_uploads_filestore
 from registrar.apps.core.jobs import post_job_failure, post_job_success
-from registrar.apps.core.tasks import get_program
+from registrar.apps.core.tasks import (
+    get_program,
+    get_program_for_enrollment_read,
+)
 
 from . import lms_interop as lms
 from .constants import ENROLLMENT_ERROR_COURSE_NOT_FOUND, EnrollmentWriteStatus
@@ -57,7 +60,7 @@ def list_program_enrollments(self, job_id, user_id, file_format, program_key, in
     """
     A user task for retrieving program enrollments from LMS.
     """
-    program = get_program(job_id, program_key)
+    program = get_program_for_enrollment_read(job_id, user_id, program_key)
     if not program:
         return
 
@@ -100,7 +103,7 @@ def list_course_run_enrollments(
     """
     A user task for retrieving program course run enrollments from LMS.
     """
-    program = get_program(job_id, program_key)
+    program = get_program_for_enrollment_read(job_id, user_id, program_key)
     if not program:
         return
 
@@ -148,7 +151,7 @@ def list_all_course_run_enrollments(
     """
     A user task for retrieving all course enrollments within a given program from LMS.
     """
-    program = get_program(job_id, program_key)
+    program = get_program_for_enrollment_read(job_id, user_id, program_key)
     if not program:
         return
 

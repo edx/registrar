@@ -18,6 +18,7 @@ from registrar.apps.core.discovery_cache import ProgramDetails
 from registrar.apps.core.filestore import get_enrollment_uploads_filestore
 from registrar.apps.core.tests.mixins import (
     BaseTaskTestMixin,
+    EnrollmentReadTaskTestMixin,
     S3MockEnvVarsMixin,
 )
 from registrar.apps.core.tests.utils import patch_discovery_program_details
@@ -39,7 +40,7 @@ uploads_filestore = get_enrollment_uploads_filestore()
 
 
 @ddt.ddt
-class ListEnrollmentTaskTestMixin(BaseTaskTestMixin):
+class ListEnrollmentTaskTestMixin(EnrollmentReadTaskTestMixin):
     """ Tests for enrollment listing task error behavior. """
 
     # Override in subclass
@@ -75,6 +76,10 @@ class ListEnrollmentTaskTestMixin(BaseTaskTestMixin):
         expected_msg = f"HTTP error {status_code} when getting enrollments at registrar.edx.org"
         self.assert_failed(expected_msg)
 
+    def test_permission_denied(self):
+        with patch.object(tasks.lms, self.mocked_get_enrollments_method) as mock_get_enrollments:
+            self.assert_permission_denied_without_read_access(mock_get_enrollments)
+
     def test_invalid_data(self):
         with patch.object(tasks.lms, self.mocked_get_enrollments_method) as mock_get_enrollments:
             mock_get_enrollments.side_effect = ValidationError()
@@ -95,7 +100,7 @@ class ListEnrollmentTaskTestMixin(BaseTaskTestMixin):
         self.assertTrue(exception_raised)
 
 
-@patch_discovery_program_details({})
+@patch_discovery_program_details({'type': 'Masters'})
 class ListProgramEnrollmentTaskTests(ListEnrollmentTaskTestMixin, TestCase):
     """ Tests for task error behavior. """
     enrollment_statuses = (
@@ -116,7 +121,7 @@ class ListProgramEnrollmentTaskTests(ListEnrollmentTaskTestMixin, TestCase):
         )
 
 
-@patch_discovery_program_details({})
+@patch_discovery_program_details({'type': 'Masters'})
 class ListCourseRunEnrollmentTaskTests(ListEnrollmentTaskTestMixin, TestCase):
     """ Tests for task error behavior. """
     enrollment_statuses = (
@@ -148,6 +153,7 @@ class ListCourseRunEnrollmentTaskTests(ListEnrollmentTaskTestMixin, TestCase):
 
 
 @patch_discovery_program_details({
+    'type': 'Masters',
     'curricula': [{
         'is_active': True,
         'courses': [{
