@@ -193,11 +193,15 @@ class EnrollmentMixin(ProgramSpecificViewMixin):
     Overrides AuthMixin.check_permissions.
     """
     def get_required_permissions(self, request):
-        if request.method == 'GET':
-            return [perms.API_READ_ENROLLMENTS]
-        if request.method == 'POST' or self.request.method == 'PATCH':
+        """
+        Require write access for writes, and read access for every other method.
+
+        There must always be a required permission, so that no HTTP method
+        can reach a handler without an access check.
+        """
+        if request.method in ('POST', 'PATCH'):
             return [perms.API_WRITE_ENROLLMENTS]
-        return []  # pragma: no cover
+        return [perms.API_READ_ENROLLMENTS]
 
     def handle_enrollments(self, course_id=None):
         """

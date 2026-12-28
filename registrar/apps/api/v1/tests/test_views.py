@@ -1,5 +1,6 @@
 """ Tests for API views. """
 import csv
+import itertools
 import json
 import logging
 import uuid
@@ -286,13 +287,46 @@ class ViewMethodNotSupportedTests(RegistrarAPITestCase, AuthRequestMixin):
     def test_not_supported_http_method(self, path, view_name):
         self.mock_logging.reset_mock()
         self.path = path
-        response = self.request(self.method, path, self.edx_admin)
+        response = self.request(self.method, path, self.hum_admin)
         self.mock_logging.error.assert_called_once_with(
             'Segment tracking event name not found for request method %s on view %s',
             self.method,
             view_name,
         )
         self.assertEqual(response.status_code, 405)
+
+
+@ddt.ddt
+class EnrollmentMethodPermissionTests(RegistrarAPITestCase, AuthRequestMixin):
+    """ Tests that enrollment endpoints check permissions for every HTTP method """
+
+    method = ['HEAD', 'OPTIONS']
+    path = 'programs/masters-in-english/enrollments'
+
+    @ddt.data(*itertools.product(
+        ('v1', 'v2'),
+        ('HEAD', 'OPTIONS', 'DELETE'),
+        (
+            'enrollments',
+            'course_enrollments',
+            'courses/HUMx+English-550+Spring/enrollments',
+            'enrollments/upload',
+            'course_enrollments/upload',
+        ),
+    ))
+    @ddt.unpack
+    def test_permission_denied(self, version, method, endpoint):
+        path = f'/api/{version}/programs/masters-in-english/{endpoint}'
+        # One user with no roles at all, one with only metadata access to the
+        # program, and one with enrollment access to a different organization.
+        for user in (UserFactory(), self.program_user, self.stem_admin):
+            response = self.request(method, path, user)
+            self.assertEqual(response.status_code, 403)
+        self.assertFalse(UserTaskStatus.objects.exists())
+
+    def test_allowed_with_read_access(self):
+        response = self.request('OPTIONS', self.path, self.hum_admin)
+        self.assertEqual(response.status_code, 200)
 
 
 @ddt.ddt
