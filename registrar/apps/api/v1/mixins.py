@@ -81,7 +81,9 @@ class ProgramSpecificViewMixin(TrackViewMixin):
         Ensure that the user has all of the permissions specified in
         `self.get_required_permissions()` granted on the `self.program`.
 
-        If not, an HTTP 403 is raised.
+        If not, an HTTP 403 is raised. If the user has no permissions at all on
+        the program, an HTTP 404 is raised instead, so that the response does not
+        reveal whether the program exists.
 
         Overrides APIView.check_permissions.
         """
@@ -93,6 +95,8 @@ class ProgramSpecificViewMixin(TrackViewMixin):
         missing_permissions = required_permissions - possessed_permissions
         if missing_permissions:
             self.add_tracking_data(missing_permissions=list(missing_permissions))
+            if not possessed_permissions:
+                raise Http404()
             raise PermissionDenied()
 
     @cached_property
