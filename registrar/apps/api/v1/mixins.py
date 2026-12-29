@@ -81,7 +81,9 @@ class ProgramSpecificViewMixin(TrackViewMixin):
         Ensure that the user has all of the permissions specified in
         `self.get_required_permissions()` granted on the `self.program`.
 
-        If not, an HTTP 403 is raised.
+        If not, an HTTP 403 is raised. If the user has no permissions at all on
+        the program, an HTTP 404 is raised instead, so that the response does not
+        reveal whether the program exists.
 
         Overrides APIView.check_permissions.
         """
@@ -93,6 +95,8 @@ class ProgramSpecificViewMixin(TrackViewMixin):
         missing_permissions = required_permissions - possessed_permissions
         if missing_permissions:
             self.add_tracking_data(missing_permissions=list(missing_permissions))
+            if not possessed_permissions:
+                raise Http404()
             raise PermissionDenied()
 
     @cached_property
@@ -193,11 +197,15 @@ class EnrollmentMixin(ProgramSpecificViewMixin):
     Overrides AuthMixin.check_permissions.
     """
     def get_required_permissions(self, request):
-        if request.method == 'GET':
-            return [perms.API_READ_ENROLLMENTS]
-        if request.method == 'POST' or self.request.method == 'PATCH':
+        """
+        Require write access for writes, and read access for every other method.
+
+        There must always be a required permission, so that no HTTP method
+        can reach a handler without an access check.
+        """
+        if request.method in ('POST', 'PATCH'):
             return [perms.API_WRITE_ENROLLMENTS]
-        return []  # pragma: no cover
+        return [perms.API_READ_ENROLLMENTS]
 
     def handle_enrollments(self, course_id=None):
         """

@@ -1,5 +1,6 @@
 """ Tests for API views. """
 import csv
+import itertools
 import json
 import logging
 import uuid
@@ -286,13 +287,86 @@ class ViewMethodNotSupportedTests(RegistrarAPITestCase, AuthRequestMixin):
     def test_not_supported_http_method(self, path, view_name):
         self.mock_logging.reset_mock()
         self.path = path
-        response = self.request(self.method, path, self.edx_admin)
+        response = self.request(self.method, path, self.hum_admin)
         self.mock_logging.error.assert_called_once_with(
             'Segment tracking event name not found for request method %s on view %s',
             self.method,
             view_name,
         )
         self.assertEqual(response.status_code, 405)
+
+
+@ddt.ddt
+class EnrollmentMethodPermissionTests(RegistrarAPITestCase, AuthRequestMixin):
+    """ Tests that enrollment endpoints check permissions for every HTTP method """
+
+    method = ['HEAD', 'OPTIONS']
+    path = 'programs/masters-in-english/enrollments'
+
+    @ddt.data(*itertools.product(
+        ('v1', 'v2'),
+        ('HEAD', 'OPTIONS', 'DELETE'),
+        (
+            'enrollments',
+            'course_enrollments',
+            'courses/HUMx+English-550+Spring/enrollments',
+            'enrollments/upload',
+            'course_enrollments/upload',
+        ),
+    ))
+    @ddt.unpack
+    def test_permission_denied(self, version, method, endpoint):
+        path = f'/api/{version}/programs/masters-in-english/{endpoint}'
+        for user, expected_status in (
+                (UserFactory(), 404),  # No roles at all
+                (self.stem_admin, 404),  # Access to a different organization only
+                (self.program_user, 403),  # Only metadata access to the program
+        ):
+            response = self.request(method, path, user)
+            self.assertEqual(response.status_code, expected_status)
+        self.assertFalse(UserTaskStatus.objects.exists())
+
+    def test_allowed_with_read_access(self):
+        response = self.request('OPTIONS', self.path, self.hum_admin)
+        self.assertEqual(response.status_code, 200)
+
+
+@ddt.ddt
+class ProgramExistenceTests(RegistrarAPITestCase, AuthRequestMixin):
+    """ Tests that users without access to a program cannot tell whether it exists """
+
+    method = 'GET'
+    path = 'programs/masters-in-english'
+
+    @ddt.data(*itertools.product(
+        ('v1', 'v2'),
+        (
+            ('GET', ''),
+            ('GET', '/courses'),
+            ('GET', '/enrollments'),
+            ('POST', '/enrollments'),
+            ('PATCH', '/enrollments'),
+            ('GET', '/course_enrollments'),
+            ('GET', '/courses/HUMx+English-550+Spring/enrollments'),
+            ('POST', '/courses/HUMx+English-550+Spring/enrollments'),
+            ('PATCH', '/courses/HUMx+English-550+Spring/enrollments'),
+            ('GET', '/courses/HUMx+English-550+Spring/grades'),
+            ('POST', '/enrollments/upload'),
+            ('POST', '/course_enrollments/upload'),
+            ('GET', '/reports'),
+        ),
+    ))
+    @ddt.unpack
+    def test_same_response_as_missing_program(self, version, endpoint):
+        method, suffix = endpoint
+        for user in (UserFactory(), self.stem_admin):
+            existing, missing = (
+                self.request(method, f'/api/{version}/programs/{key}{suffix}', user)
+                for key in ('masters-in-english', 'masters-in-polysci')
+            )
+            self.assertEqual(existing.status_code, 404)
+            self.assertEqual(missing.status_code, 404)
+            self.assertEqual(existing.content, missing.content)
 
 
 @ddt.ddt
@@ -762,9 +836,10 @@ class ProgramRetrieveViewTests(RegistrarAPITestCase, AuthRequestMixin):
                 user=self.stem_admin,
                 program_key='masters-in-english',
                 missing_permissions=[perms.API_READ_METADATA.name],
+                status_code=404,
         ):
             response = self.get('programs/masters-in-english', self.stem_admin)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
 
     def test_program_not_found(self):
         with self.assert_tracking(
@@ -841,9 +916,10 @@ class ProgramCourseListViewTests(RegistrarAPITestCase, AuthRequestMixin):
                 user=self.hum_admin,
                 program_key='masters-in-cs',
                 missing_permissions=[perms.API_READ_METADATA.name],
+                status_code=404,
         ):
             response = self.get('programs/masters-in-cs/courses', self.hum_admin)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
 
     @mock_oauth_login
     @responses.activate
@@ -1019,6 +1095,7 @@ class ProgramEnrollmentWriteMixin:
                 user=self.hum_admin,
                 program_key='masters-in-cs',
                 missing_permissions=[perms.API_WRITE_ENROLLMENTS.name],
+                status_code=404,
         ):
             response = self.request(
                 self.method,
@@ -1026,7 +1103,7 @@ class ProgramEnrollmentWriteMixin:
                 self.hum_admin,
                 req_data,
             )
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
 
     def test_program_insufficient_permissions(self):
         req_data = [
@@ -1380,13 +1457,14 @@ class ProgramEnrollmentGetTests(S3MockMixin, RegistrarAPITestCase, AuthRequestMi
                 user=self.stem_admin,
                 program_key='masters-in-english',
                 missing_permissions=[perms.API_READ_ENROLLMENTS.name],
+                status_code=404,
         ):
             response = self.get(self.path, self.stem_admin)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
 
     def test_mm_program_permission_denied(self):
         self._add_program_to_cache(self.english_program, program_type='MicroMasters')
-        response = self.get(self.path, self.stem_admin)
+        response = self.get(self.path, self.hum_admin)
         self.assertEqual(response.status_code, 403)
 
     def test_program_not_found(self):
@@ -1634,13 +1712,14 @@ class ProgramCourseEnrollmentGetTests(S3MockMixin, RegistrarAPITestCase, AuthReq
                 program_key='masters-in-english',
                 course_id='HUMx+English-550+Spring',
                 missing_permissions=[perms.API_READ_ENROLLMENTS.name],
+                status_code=404,
         ):
             response = self.get(self.path, self.stem_admin)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
 
     def test_mm_program_permission_denied(self):
         self._add_program_to_cache(self.english_program, program_type='MicroMasters')
-        response = self.get(self.path, self.stem_admin)
+        response = self.get(self.path, self.hum_admin)
         self.assertEqual(response.status_code, 403)
 
     @patch_discovery_program_details(mock_program_details)
@@ -1823,11 +1902,12 @@ class ProgramCourseEnrollmentWriteMixin:
                 program_key=self.cs_program.key,
                 course_id=self.course_id,
                 missing_permissions=[perms.API_WRITE_ENROLLMENTS.name],
+                status_code=404,
         ):
             response = self.request(
                 self.method, self.get_url(), self.hum_admin, req_data
             )
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
 
     def test_program_insufficient_permissions(self):
         req_data = [
@@ -2428,9 +2508,10 @@ class EnrollmentUploadMixin:
                 user=self.hum_admin,
                 program_key='masters-in-cs',
                 missing_permissions=[perms.API_WRITE_ENROLLMENTS.name],
+                status_code=404,
         ):
             response = self._upload_enrollments(enrollments, user=self.hum_admin)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
 
     def test_insufficient_permissions(self):
         enrollments = [
@@ -2828,9 +2909,10 @@ class CourseEnrollmentDownloadTest(S3MockMixin, RegistrarAPITestCase, AuthReques
                 user=self.stem_admin,
                 program_key='masters-in-english',
                 missing_permissions=[perms.API_READ_ENROLLMENTS.name],
+                status_code=404,
         ):
             response = self.get(self.path, self.stem_admin)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
 
     def test_program_not_found(self):
         with self.assert_tracking(
@@ -2966,9 +3048,10 @@ class CourseGradeViewTest(S3MockMixin, RegistrarAPITestCase, AuthRequestMixin):
                 program_key='masters-in-english',
                 course_id='HUMx+English-550+Spring',
                 missing_permissions=[perms.API_READ_ENROLLMENTS.name],
+                status_code=404,
         ):
             response = self.get(self.path, self.stem_admin)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
 
     @patch_discovery_program_details(mock_program_details)
     @ddt.data(
@@ -3136,4 +3219,4 @@ class ReportsListViewTest(S3MockMixin, RegistrarAPITestCase, AuthRequestMixin):
 
     def test_get_program_list_unauthorized(self):
         response = self.get(self.path, self.stem_admin)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
